@@ -1,3 +1,4 @@
+import ctypes
 import time
 import pyperclip
 import pystray
@@ -5,6 +6,7 @@ from PIL import Image, ImageDraw
 from pystray import MenuItem as item
 from datetime import datetime
 import threading
+import winreg
 
 
 class _LeftClickMenu(pystray.Menu):
@@ -13,23 +15,59 @@ class _LeftClickMenu(pystray.Menu):
         # Re-invoke the notify handler as a right-click (0x0205 = WM_RBUTTONUP)
         icon._on_notify(0, 0x0205)
 
-class EpochMonitor:
+
+class _TrayIcon(pystray.Icon):
+    def __init__(self, monitor, *args, **kwargs):
+        self.monitor = monitor
+        super().__init__(*args, **kwargs)
+
+    def _on_notify(self, wparam, lparam):
+        if lparam == 0x0205:  # WM_RBUTTONUP
+            self.menu = self.monitor.create_menu(self)
+        super()._on_notify(wparam, lparam)
+
+
+class ClipEpoch:
     def __init__(self):
         self.last_clipboard = ""
         self.converted_formats = {}
         self.is_valid_epoch = False
         
-    def create_icon(self):
-        """Create a clock icon for the system tray"""
+    def is_dark_theme(self):
+        """Check whether Windows is using its dark system theme."""
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            try:
+                light_theme, _ = winreg.QueryValueEx(key, "SystemUsesLightTheme")
+            except FileNotFoundError:
+                light_theme, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        return light_theme == 0
+
+    def enable_windows_dark_menus(self):
+        """Allow native Windows menus to follow the system light/dark theme."""
+        try:
+            uxtheme = ctypes.WinDLL("uxtheme")
+            set_preferred_app_mode = uxtheme[135]
+            set_preferred_app_mode.argtypes = [ctypes.c_int]
+            set_preferred_app_mode.restype = ctypes.c_int
+            flush_menu_themes = uxtheme[136]
+            flush_menu_themes.argtypes = []
+            flush_menu_themes.restype = None
+            set_preferred_app_mode(1)
+            flush_menu_themes()
+        except (AttributeError, OSError) as error:
+            print(f"Could not enable Windows dark menu theme: {error}")
+
+    def create_icon(self, dark_theme):
+        """Create a clock icon with contrast suited to the Windows theme."""
         width = 64
         height = 64
-        image = Image.new('RGB', (width, height), color='#2c3e50')
+        image = Image.new("RGBA", (width, height), color=(0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
-        # Draw clock circle
-        draw.ellipse([12, 12, 52, 52], fill='#3498db', outline='white', width=2)
-        # Draw clock hands
-        draw.line([32, 32, 32, 20], fill='white', width=3)  # Hour hand
-        draw.line([32, 32, 42, 32], fill='white', width=2)  # Minute hand
+        foreground = "#FFFFFF" if dark_theme else "#1F1F1F"
+        draw.ellipse([12, 12, 52, 52], outline=foreground, width=3)
+        draw.line([32, 32, 32, 20], fill=foreground, width=3)
+        draw.line([32, 32, 42, 32], fill=foreground, width=3)
         return image
     
     def is_epoch_timestamp(self, text):
@@ -227,22 +265,33 @@ class EpochMonitor:
         """Background thread to monitor clipboard"""
         while True:
             try:
+                dark_theme = self.is_dark_theme()
+                if dark_theme != self.dark_theme:
+                    self.enable_windows_dark_menus()
+                    icon.icon = self.create_icon(dark_theme)
+                    self.dark_theme = dark_theme
+                    icon.update_menu()
+
                 changed = self.check_clipboard()
                 if changed:
                     icon.menu = self.create_menu(icon)
                     icon.update_menu()
                 time.sleep(0.5)
-            except:
+            except Exception as error:
+                print(f"Error monitoring clipboard or Windows theme: {error}")
                 break
 
     def run(self):
         """Start the system tray application"""
-        print("Epoch Monitor started. Monitoring clipboard for timestamps...")
+        print("ClipEpoch started. Monitoring clipboard for timestamps...")
+        self.enable_windows_dark_menus()
+        self.dark_theme = self.is_dark_theme()
 
-        icon = pystray.Icon(
-            "epoch_monitor",
-            self.create_icon(),
-            "Epoch Monitor",
+        icon = _TrayIcon(
+            self,
+            "clip_epoch",
+            self.create_icon(self.dark_theme),
+            "ClipEpoch",
             menu=self.create_menu(None)
         )
 
@@ -253,5 +302,5 @@ class EpochMonitor:
 
 
 if __name__ == "__main__":
-    monitor = EpochMonitor()
+    monitor = ClipEpoch()
     monitor.run()

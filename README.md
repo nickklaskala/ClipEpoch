@@ -10,6 +10,7 @@ or repeated pasting required.
 - Converts supported date and time strings back to epoch seconds and milliseconds.
 - Copies ISO 8601, local date and time, US, European, and other formats from the tray menu.
 - Copies the current epoch time in milliseconds on demand.
+- Adapts the tray icon and menu to the Windows system light/dark theme.
 - Monitors the clipboard locally; no account or web service is needed.
 
 ## Requirements
@@ -33,7 +34,7 @@ PowerShell execution-policy changes.
 ## Run
 
 ```powershell
-.\.venv\Scripts\python.exe epoch_monitor.py
+.\.venv\Scripts\python.exe clip_epoch.py
 ```
 
 1. Copy an epoch timestamp such as `1700000000` or `1700000000123`, or a
@@ -44,7 +45,8 @@ PowerShell execution-policy changes.
    current time, **Check Clipboard Now** to refresh, or **Exit** to stop.
 
 Keep the terminal open while the app runs. It checks the clipboard every half
-second and does not start automatically with Windows.
+second and does not start automatically with Windows. The tray icon and menu
+update automatically when you change Windows' system theme.
 
 ## Supported inputs and time zones
 
